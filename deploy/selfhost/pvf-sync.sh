@@ -204,7 +204,7 @@ fi
 # ----------------------------------------------------------- write state ----
 if ! SHA="$SHA" SIZE="$SIZE" FSID="$FS_ID" REMOTE="$REMOTE_PATH" VERSION="$VERSION_LABEL" \
 	SERVER_SHA="$SERVER_SHA" SYNC="1" python3 - "$ARTIFACTS_FILE" "$HUB_DIR/state.json" "$PROFILE_FILE" "$GATEWAY_JSON" <<'PY'
-import json, os, sys
+import hashlib, json, os, sys
 
 sha = os.environ["SHA"]
 size = int(os.environ["SIZE"])
@@ -255,6 +255,20 @@ if entry is None:
 entry["Length"] = size
 entry["Sha256"] = sha
 entry["Downloadable"] = True
+
+# The launcher rejects a publication whose source digest is not a 64-char hash
+# ("content source configuration is invalid") and rejects a changed payload
+# under an unchanged sourceSequence ("content source rollback"). Derive a
+# deterministic digest over the file list and advance the source sequence.
+digest = hashlib.sha256()
+for f in sorted(content["files"], key=lambda x: x["Path"]):
+    digest.update(("%s\n%d\n%s\n" % (f["Path"], f["Length"], f["Sha256"].lower())).encode())
+content["sourcePayloadSha256"] = digest.hexdigest()
+content["sourceSequence"] = int(content.get("sourceSequence") or 1) + 1
+source_id = content.get("sourceId") or "local-approved"
+state.setdefault("sourceSequences", {})[source_id] = content["sourceSequence"]
+state.setdefault("sourceDigests", {})[source_id] = content["sourcePayloadSha256"]
+
 pub["sequence"] = int(pub.get("sequence", 0)) + 1
 save(state_path, state, indent=None)
 
@@ -309,11 +323,13 @@ if ! curl -sk --max-time 10 "https://127.0.0.1:$PORT/launcher/v2/bootstrap.json"
 fi
 
 VERIFY=$(python3 - "$SHA" "$CUR_SEQ" <<'PY'
-import base64, json, sys
+import base64, json, re, sys
 sha, expect_seq = sys.argv[1], int(sys.argv[2]) + 1
 doc = json.load(open("/tmp/pvf-sync-bootstrap.json"))
 payload = json.loads(base64.b64decode(doc["Payload"]))
-files = {f["Path"]: f for f in payload["content"]["files"]}
+content = payload["content"]
+files = {f["Path"]: f for f in content["files"]}
+hex64 = re.compile(r"^[0-9a-fA-F]{64}$")
 problems = []
 if payload["profile"]["PvfSha256"] != sha:
     problems.append("profile sha")
@@ -321,8 +337,18 @@ if files.get("Script.pvf", {}).get("Sha256") != sha:
     problems.append("content sha")
 if payload["sequence"] != expect_seq:
     problems.append("sequence %s != %s" % (payload["sequence"], expect_seq))
-print("seq=%s version=%s pvf=%s" % (payload["sequence"], payload["content"]["version"],
-                                    payload["profile"]["PvfSha256"][:8]))
+# The launcher engine rejects these outright; catch them here instead of on a client.
+if not hex64.match(content.get("sourcePayloadSha256") or ""):
+    problems.append("sourcePayloadSha256 not a hash")
+if int(content.get("sourceSequence") or 0) < 1:
+    problems.append("sourceSequence < 1")
+if not 2 <= len(content["files"]) <= 2000:
+    problems.append("unexpected file count %d" % len(content["files"]))
+if files.get("DNF.exe", {}).get("Sha256") != payload["profile"]["ExeSha256"]:
+    problems.append("DNF.exe differs from profile")
+print("seq=%s version=%s pvf=%s source=%s" % (payload["sequence"], content["version"],
+                                               payload["profile"]["PvfSha256"][:8],
+                                               content["sourceSequence"]))
 print(";".join(problems))
 PY
 )
