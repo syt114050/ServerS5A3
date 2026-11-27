@@ -24,6 +24,8 @@ const Capability = "baidu-v1"
 type Config struct {
 	CredentialsFile string `json:"credentials_file"`
 	ArtifactsFile   string `json:"artifacts_file"`
+	AppKey          string `json:"app_key,omitempty"`
+	AppSecret       string `json:"app_secret,omitempty"`
 }
 type Artifact struct {
 	FSID int64  `json:"fs_id"`
@@ -194,8 +196,13 @@ func (r *Resolver) resolve(ctx context.Context, a Artifact) (string, error) {
 }
 
 func (r *Resolver) refresh(ctx context.Context) error {
+	endpoint := "https://api.oplist.org/baiduyun/renewapi"
 	q := url.Values{"refresh_ui": {r.credentials.RefreshToken}, "server_use": {"true"}, "driver_txt": {"baiduyun_go"}}
-	resp, err := r.request(ctx, "GET", "https://api.oplist.org/baiduyun/renewapi?"+q.Encode())
+	if r.cfg.AppKey != "" && r.cfg.AppSecret != "" {
+		endpoint = "https://openapi.baidu.com/oauth/2.0/token"
+		q = url.Values{"grant_type": {"refresh_token"}, "refresh_token": {r.credentials.RefreshToken}, "client_id": {r.cfg.AppKey}, "client_secret": {r.cfg.AppSecret}}
+	}
+	resp, err := r.request(ctx, "GET", endpoint+"?"+q.Encode())
 	if err != nil {
 		return unavailable
 	}
@@ -203,8 +210,11 @@ func (r *Resolver) refresh(ctx context.Context) error {
 		Access  string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 	}
-	if decode(resp, &data) != nil || data.Access == "" || data.Refresh == "" {
+	if decode(resp, &data) != nil || data.Access == "" {
 		return unavailable
+	}
+	if data.Refresh == "" {
+		data.Refresh = r.credentials.RefreshToken
 	}
 	next := credentials{data.Access, data.Refresh}
 	raw, _ := json.Marshal(next)

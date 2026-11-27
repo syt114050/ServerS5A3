@@ -23,7 +23,7 @@ func response(code int, body string) *http.Response {
 func fixture(t *testing.T) *Resolver {
 	t.Helper()
 	dir := t.TempDir()
-	c := Config{filepath.Join(dir, "credentials.json"), filepath.Join(dir, "artifacts.json")}
+	c := Config{CredentialsFile: filepath.Join(dir, "credentials.json"), ArtifactsFile: filepath.Join(dir, "artifacts.json")}
 	os.WriteFile(c.CredentialsFile, []byte(`{"AccessToken":"isolated-access","RefreshToken":"isolated-refresh"}`), 0600)
 	os.WriteFile(c.ArtifactsFile, []byte(`{"`+strings.Repeat("a", 64)+`":{"fs_id":42,"path":"/approved/blob","size":123}}`), 0600)
 	r, e := New(c)
