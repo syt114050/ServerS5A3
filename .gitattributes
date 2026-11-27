@@ -1,0 +1,3 @@
+# Shell scripts run on Linux; never let a Windows checkout turn them into CRLF.
+*.sh text eol=lf
+deploy/selfhost/* text eol=lf
