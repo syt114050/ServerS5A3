@@ -76,7 +76,16 @@ type Config struct {
 	ItemIndexCachePath string
 	// PVFPath / DatabaseLabel 只用于状态栏展示。
 	PVFPath       string
+	// PVFSHA256 是启动时 PVF 的完整摘要，用作「当前版本」与上传后的比对基线。
+	PVFSHA256     string
 	DatabaseLabel string
+	// PVFDeployScript 非空时启用「上传 PVF 并部署」接口。脚本必须由 root 拥有并
+	// 通过 sudoers 对 GM 服务账号免密，GM 只负责接收文件与触发，不直接写 PVF。
+	PVFDeployScript string
+	// PVFStagingDir 是候选 PVF 的落盘目录，脚本只接受该目录下的文件。
+	PVFStagingDir string
+	// PVFDeployStatePath 是部署脚本写入的阶段状态文件（JSON）。
+	PVFDeployStatePath string
 	// EquipSlotQuestSync 为真时，「开启特殊装备槽」在写 ex_equip_slot_stat 的位之外，
 	// **额外**把运行时 PVF 里授权该槽位的任务标成 completed（任务手册与位一致，
 	// 但会跳过那些任务本身的收集流程）。默认 false = 只写位，与 A21 C# 工具、
@@ -141,6 +150,12 @@ type Server struct {
 	quotaNow     func() time.Time
 	questIndexMu sync.Mutex
 	questIndex   *questDiskIndex
+
+	// 泡点奖励结算状态（仅网关管理进程使用）。
+	idleMu      sync.Mutex
+	idleActive  bool
+	idleLastRun time.Time
+	idleLastError string
 
 	stopOnce sync.Once
 	ownsDB   bool

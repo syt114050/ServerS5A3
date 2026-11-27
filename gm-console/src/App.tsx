@@ -28,6 +28,7 @@ import {
   Zap,
   Search,
   ArrowLeft,
+  PackageOpen,
 } from "lucide-react";
 import type { Command, Section, Selection } from "./domain";
 import { applyCommand, isDirectCommand, resolveRecipients } from "./domain";
@@ -52,6 +53,7 @@ import { AntiCheatPage } from "./pages/AntiCheat";
 import { ActivitiesPage } from "./pages/Activities";
 import { BenefitsPage } from "./pages/Benefits";
 import { SystemSettings } from "./pages/SystemSettings";
+import { PvfUpdate } from "./pages/PvfUpdate";
 import { shouldRefreshOnVisibility } from "./api/http";
 import { Settings } from "./pages/Settings";
 import { ConsoleAPI } from "./api/console";
@@ -117,6 +119,13 @@ const navigation = [
     sub: "维护公告、更新资源地址与游戏连接。",
   },
   { id: "system", label: "系统设置", icon: Settings2, title: "系统设置", sub: "配置 GM 工作台的全局行为。" },
+  {
+    id: "pvf",
+    label: "PVF 更新",
+    icon: PackageOpen,
+    title: "PVF 更新",
+    sub: "上传新的 Script.pvf，备份后替换并选择是否重建索引。",
+  },
 ] as const;
 const preferenceKey = "purplemagic-glass-appearance-v1";
 function readPreferences() {
@@ -364,7 +373,7 @@ export function App() {
             pending.command.recipients.includes(c.id),
         )
       : [];
-  const noIdentity = ["query", "accounts", "settings", "system", "benefits", "activities", "anti-cheat"].includes(section);
+  const noIdentity = ["query", "accounts", "settings", "system", "pvf", "benefits", "activities", "anti-cheat"].includes(section);
   if (live && !state.api?.authenticated) {
     return <LiveContext.Provider value={live}>
       <div className="app-shell auth-shell">
@@ -591,7 +600,7 @@ export function App() {
                     返回反作弊
                   </button>
                 )}
-                {!["query", "benefits", "activities", "anti-cheat"].includes(section) && (
+                {!["query", "benefits", "activities", "anti-cheat", "pvf"].includes(section) && (
                   <button
                     className="secondary current-target"
                     onClick={() => setPickCharacter(true)}
@@ -664,7 +673,7 @@ export function App() {
                 <LoginPanel />
               ) : live &&
                 !live.current &&
-                !["query", "accounts", "settings", "system", "quests", "mail", "benefits", "activities", "anti-cheat"].includes(section) ? (
+                !["query", "accounts", "settings", "system", "quests", "mail", "benefits", "activities", "anti-cheat", "pvf"].includes(section) ? (
                 <div className="glass content-panel empty-character-panel">
                   <Empty
                     title="选择一位角色开始管理"
@@ -723,6 +732,8 @@ export function App() {
                     <BenefitsPage {...props} />
                   ) : section === "system" ? (
                     <SystemSettings {...props} />
+                  ) : section === "pvf" ? (
+                    <PvfUpdate {...props} />
                   ) : section === "gm" ? (
                     <GmPage {...props} />
                   ) : (

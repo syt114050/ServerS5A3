@@ -32,6 +32,10 @@ type config struct {
 	LoginKeySHA256   string             `json:"loginKeySha256"`
 	WebRoot          string             `json:"webRoot"`
 	PVFPath          string             `json:"pvfPath"`
+	PVFDeployScript  string             `json:"pvfDeployScript,omitempty"`
+	PVFStagingDir    string             `json:"pvfStagingDir,omitempty"`
+	PVFDeployState   string             `json:"pvfDeployStatePath,omitempty"`
+	PVFSHA256        string             `json:"pvfSha256,omitempty"`
 	PVFIndexPath     string             `json:"pvfIndexPath"`
 	PVFModeStatePath string             `json:"pvfModeStatePath,omitempty"`
 	ItemIndexPath    string             `json:"itemIndexPath"`
@@ -97,7 +101,11 @@ func run(ctx context.Context, path string) error {
 	if c.SessionStorePath == "" {
 		c.SessionStorePath = c.QueuePath + ".sessions.json"
 	}
-	s, e := gmtool.NewCatalog(ctx, gmtool.Config{Password: c.LoginKeySHA256, LoginKeySHA256: c.LoginKeySHA256, SessionStorePath: c.SessionStorePath, ItemIndexCachePath: c.ItemIndexPath, Logger: logger}, source)
+	pvfSha := c.PVFSHA256
+	if pvfSha == "" {
+		pvfSha = c.Gateway.PVFSHA256
+	}
+	s, e := gmtool.NewCatalog(ctx, gmtool.Config{Password: c.LoginKeySHA256, LoginKeySHA256: c.LoginKeySHA256, SessionStorePath: c.SessionStorePath, ItemIndexCachePath: c.ItemIndexPath, PVFPath: c.PVFPath, PVFSHA256: pvfSha, PVFDeployScript: c.PVFDeployScript, PVFStagingDir: c.PVFStagingDir, PVFDeployStatePath: c.PVFDeployState, Logger: logger}, source)
 	if e != nil {
 		return e
 	}
@@ -112,7 +120,9 @@ func run(ctx context.Context, path string) error {
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for i, addr := range []string{c.Listen, c.CatalogListen} {
-		srv := &http.Server{Addr: addr, Handler: handlers[i], ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+		// ReadTimeout/WriteTimeout 交给各路由的 context 预算：PVF 上传需要数分钟
+		// 读完 128MB，全局 30/45 秒会先把连接截断。ReadHeaderTimeout 仍限制慢速头。
+		srv := &http.Server{Addr: addr, Handler: handlers[i], ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 0, WriteTimeout: 0, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 		ln, e := net.Listen("tcp", addr)
 		if e != nil {
 			for _, old := range servers {

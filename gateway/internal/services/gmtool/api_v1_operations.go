@@ -54,7 +54,9 @@ func (s *Server) v1CheckWrite(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
+	// PVF 上传是二进制文件，不能走 JSON 体；CSRF 校验已在上面完成。
+	upload := r.URL.Path == "/api/v1/pvf/upload" && media == "multipart/form-data"
+	if err != nil || (media != "application/json" && !upload) {
 		v1Fail(w, r, 415, "json_required", "请求须为 JSON", false)
 		return false
 	}

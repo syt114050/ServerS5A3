@@ -961,6 +961,35 @@ td strong {
   gap: 20px;
   align-items: start;
 }
+/* PVF 更新页三块卡片纵向同宽排列，避免第三块落回左列留下空档。 */
+.pvf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+/* 福利页的泡点奖励与注册增点并排，窄屏自动堆叠。 */
+.benefit-extras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 20px;
+  align-items: start;
+  margin: 20px 0;
+}
+.benefit-extras .content-panel {
+  min-width: 0;
+}
+.benefit-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.benefit-extras-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger, #e46a6a);
+  font-size: 12px;
+}
 .form-divider {
   height: 1px;
   background: var(--glass-border);

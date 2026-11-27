@@ -147,6 +147,12 @@ func (s *Server) v1Routes() http.Handler {
 	writes.HandleFunc("POST /api/v1/activities", s.v1SaveActivities)
 	mux.HandleFunc("GET /api/v1/settings/pvf", s.v1PVFMode)
 	writes.HandleFunc("POST /api/v1/settings/pvf", s.v1PVFMode)
+	mux.HandleFunc("GET /api/v1/pvf/deploy", s.v1PVFDeployStatus)
+	writes.HandleFunc("POST /api/v1/pvf/upload", s.v1PVFUpload)
+	mux.HandleFunc("GET /api/v1/benefits/idle", s.v1IdleBenefits)
+	writes.HandleFunc("POST /api/v1/benefits/idle", s.v1SaveIdleBenefits)
+	mux.HandleFunc("GET /api/v1/benefits/signup", s.v1SignupBenefits)
+	writes.HandleFunc("POST /api/v1/benefits/signup", s.v1SaveSignupBenefits)
 	mux.HandleFunc("GET /api/v1/quests", s.v1Quests)
 	mux.HandleFunc("GET /api/v1/quests/{questId}", s.v1QuestDetail)
 	mux.HandleFunc("GET /api/v1/items", s.v1Items)
@@ -178,6 +184,11 @@ func (s *Server) v1Routes() http.Handler {
 				// Finish before the external GM peer's 30s and browser's 45s budgets.
 				if pattern == "POST /api/v1/characters/{characterId}/inventory-operations" {
 					timeout = 25 * time.Second
+				}
+				// PVF 约 128MB，上传本身就需要远超 8 秒；部署脚本随后异步执行，
+				// 这里只覆盖「把文件收完」的时间。
+				if pattern == "POST /api/v1/pvf/upload" {
+					timeout = 30 * time.Minute
 				}
 				ctx, cancel := context.WithTimeout(r.Context(), timeout)
 				defer cancel()

@@ -7,8 +7,9 @@ import { LoadMore, TaskDetail } from "../api/controls";
 import { Gift, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { Field, CheckBox, Pill, number, type PageProps } from "../ui";
 import { BenefitReconciliation } from "../api/BenefitReconciliation";
+import { BenefitAutomation } from "./BenefitAutomation";
 
-export function BenefitsPage({ state, request }: PageProps) {
+export function BenefitsPage({ state, request, notify }: PageProps) {
   const live = useLive();
   const [campaignId, setCampaignId] = useState("");
   useEffect(() => {
@@ -40,6 +41,7 @@ export function BenefitsPage({ state, request }: PageProps) {
             </button>
           </div>
           <BenefitReconciliation />
+          <BenefitAutomation notify={notify} />
           {create && (
             <div className={`benefit-create-layout ${rewardKind === "item" ? "with-item-picker" : ""}`}>
             <form

@@ -165,6 +165,7 @@ func Open(ctx context.Context, cfg Config, log func(string, ...any)) (_ *Module,
 	if m.clearProjection != nil {
 		m.clearProjection.Start(workerCtx)
 	}
+	m.server.StartIdleBenefits(workerCtx)
 	if cfg.Catalog != nil {
 		m.Handler = m.server.GatewayHandler(cfg.ServiceToken, cfg.PVFSHA256)
 		close(m.done)

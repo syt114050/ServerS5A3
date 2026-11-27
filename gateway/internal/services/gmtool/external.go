@@ -21,7 +21,8 @@ func staticCatalogRoute(path string) bool {
 }
 
 func localGMRoute(path string) bool {
-	return staticCatalogRoute(path) || path == "/api/v1/settings/pvf"
+	return staticCatalogRoute(path) || path == "/api/v1/settings/pvf" ||
+		path == "/api/v1/pvf/deploy" || path == "/api/v1/pvf/upload"
 }
 
 // GatewayHandler is mounted only on the private management listener. Browser
