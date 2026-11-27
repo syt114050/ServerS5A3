@@ -34,7 +34,6 @@ const PHASE_LABEL: Record<string, string> = {
   "index-pvf": "重建 PVF 索引",
   "index-items": "重建物品索引",
   "index-quests": "重建任务索引",
-  "index-skipped": "跳过索引重建",
   restart: "重启服务",
   done: "完成",
 };
@@ -52,7 +51,6 @@ export function PvfUpdate({ notify }: PageProps) {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [rebuild, setRebuild] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploaded, setUploaded] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -91,7 +89,6 @@ export function PvfUpdate({ notify }: PageProps) {
       if (!token) throw new Error("无法获取写入令牌，请重新登录");
       const form = new FormData();
       form.append("file", file);
-      form.append("rebuildIndex", rebuild ? "true" : "false");
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/v1/pvf/upload");
@@ -144,8 +141,8 @@ export function PvfUpdate({ notify }: PageProps) {
             摘要 <code>{short(status?.currentSha256)}</code> · 大小 {mb(status?.currentSize)}
           </p>
           <p className="muted">
-            上传后会先备份当前 PVF，再替换服务端与 GM 使用的副本，并更新配置里的摘要。
-            {rebuild ? "本次将重建索引，约需 20 分钟。" : "本次复用现有索引缓存，通常 1 分钟内完成。"}
+            上传后会先备份当前 PVF，再替换服务端与 GM 使用的副本、更新配置里的摘要，
+            然后重建 PVF、物品与任务索引（约 20–40 分钟），最后重启游戏与 GM 服务。
           </p>
           {!status?.enabled && (
             <p className="muted">
@@ -169,21 +166,6 @@ export function PvfUpdate({ notify }: PageProps) {
             disabled={busy || running || !status?.enabled}
             onChange={e => setFile(e.target.files?.[0] ?? null)}
           />
-          <label className="checkline">
-            <input
-              className="checkbox"
-              type="checkbox"
-              role="switch"
-              checked={rebuild}
-              disabled={busy || running}
-              onChange={e => setRebuild(e.target.checked)}
-            />
-            同时重建物品与任务索引（约 20 分钟）
-          </label>
-          <p className="muted">
-            不勾选时沿用现有 GM 索引缓存，适合只改文本、界面或少量数据的更新；
-            涉及新增物品、改名或大量结构变化时建议勾选重建。
-          </p>
           <button className="primary" onClick={() => void upload()} disabled={!file || busy || running || !status?.enabled}>
             {busy ? <LoaderCircle size={16} className="spin" /> : <FileUp size={16} />}
             上传并部署

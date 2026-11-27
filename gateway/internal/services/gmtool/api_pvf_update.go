@@ -3,7 +3,7 @@ package gmtool
 // 本文件实现 GM 面板的「PVF 更新」：上传候选 PVF 并交给 root 部署脚本执行。
 //
 //	GET  /api/v1/pvf/deploy  读取当前版本与最近一次部署状态
-//	POST /api/v1/pvf/upload  上传候选 PVF（multipart: file[, rebuildIndex]）
+//	POST /api/v1/pvf/upload  上传候选 PVF（multipart: file）
 //
 // ---------------------------------------------------------------------------
 // 边界
@@ -15,8 +15,8 @@ package gmtool
 //    避免在未安装脚本的部署上暴露一个必定失败的上传口。
 // 3. 上传接口在 v1Routes 里单独放宽超时（见 api_v1.go），因为 PVF 约 128MB，
 //    不能用普通写接口的 8 秒预算。
-// 4. 是否重建索引由请求的 rebuildIndex 决定：默认沿用现有缓存，只替换并重启，
-//    这样日常小改动不必等待约 20 分钟的物品索引重建。
+// 4. 索引必须随 PVF 一起重建：pvf.bin 与 items.json 都记着 PVF 的来源摘要，
+//    换了 PVF 却沿用旧索引会让 GM 启动时校验失败，所以上传即重建，不接受跳过。
 
 import (
 	"crypto/sha256"
@@ -28,7 +28,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -139,11 +138,11 @@ func (s *Server) v1PVFUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := hex.EncodeToString(digest.Sum(nil))
 
-	rebuild := strings.EqualFold(strings.TrimSpace(r.FormValue("rebuildIndex")), "true")
-	args := []string{"-n", s.cfg.PVFDeployScript, path, sum}
-	if rebuild {
-		args = append(args, "--rebuild-index")
-	}
+	// 索引与 PVF 强绑定：pvf.bin 记录来源摘要、items.json 记录来源校验值，
+	// 换了 PVF 却不重建，GM 启动时会在 OpenDisk 与物品索引加载处校验失败、
+	// 直接退出。因此这里不再提供「跳过索引」的选项，一律重建。
+	rebuild := true
+	args := []string{"-n", s.cfg.PVFDeployScript, path, sum, "--rebuild-index"}
 	if err := s.writePVFQueued(sum, size, rebuild); err != nil {
 		s.cfg.Logger("pvf deploy state write failed: %v", err)
 	}
