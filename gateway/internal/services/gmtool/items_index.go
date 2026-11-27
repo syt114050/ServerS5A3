@@ -744,3 +744,20 @@ func matchItemExpiration(entry itemEntry, filter string, now int64) bool {
 		return true
 	}
 }
+
+// BuildItemSummary 只编译（或复用）物品摘要 items.json，不生成详情索引。
+// 详情索引是懒加载的可选产物：缺失时控制台按请求实时投影，因此换 PVF 时可以
+// 先只把摘要做出来让 GM 起来，详情留给后台慢慢补。
+func BuildItemSummary(ctx context.Context, source dnfpvf.Source, summaryPath string, log func(string, ...any)) (int, error) {
+	if log == nil {
+		log = func(string, ...any) {}
+	}
+	s := &Server{cfg: Config{Logger: log}, deps: Deps{PVF: func() (dnfpvf.Source, error) { return source, nil }}, pvf: newPVFCache()}
+	ix := newItemIndex(summaryPath, s, log)
+	s.items = ix
+	ix.start(ctx)
+	if !ix.isReady() {
+		return 0, ix.failure()
+	}
+	return len(ix.snapshot()), nil
+}

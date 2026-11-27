@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +27,32 @@ const (
 	diskMagic           = "GMPVF001"
 	diskHeaderSize      = 128
 	diskRecordSize      = 64
-	diskChunkBudget     = 8 << 20
 	diskTextBudget      = 2 << 20
 	diskDirectoryBudget = 4 << 20
 	diskDirectoryPage   = 16 << 10
-	diskMaxCacheEntries = 512
 	diskMaxChunk        = 64 << 20
 )
+
+// 离线索引（15 万条目）会在整个归档里来回随机读。默认 8 MiB 的分块缓存装不下
+// 工作集，几乎每次取文件都要重新解压一个分块：一次摘要构建实测读盘 49 GB，
+// 相当于把 128 MB 的归档读了近 400 遍。离线构建可以用 DNF90_PVF_CHUNK_MB
+// 把预算放大到几百 MB，换成内存换时间；在线服务保持默认值不动。
+var (
+	diskChunkBudget     = envInt("DNF90_PVF_CHUNK_MB", 8) << 20
+	diskMaxCacheEntries = envInt("DNF90_PVF_CHUNK_ENTRIES", 512)
+)
+
+func envInt(name string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
+}
 
 var ErrDiskClosed = errors.New("PVF disk source is closed")
 
