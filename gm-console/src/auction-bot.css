@@ -1,0 +1,791 @@
+/* 拍卖行假人页面的专属样式。
+ *
+ * 只补这一页新增的块：分类树、筛选条、批量操作、稀有度下拉与表格列宽。
+ * 按钮、面板、表格骨架、加载动画都复用 app.css / purple.css / motion.css
+ * 的既有类（primary / secondary / danger-button / glass / table-panel /
+ * table-scroll / is-spinning / text-button），这里不重复定义。
+ *
+ * 颜色一律走令牌，深浅主题共用一套：稀有度那几档是唯一硬编码的色值，
+ * 因为它们在游戏里本来就是固定配色，换成主题色反而认不出来。
+ */
+
+/* ── 面板骨架 ─────────────────────────────────────────────────────────── */
+
+.catalog-panel {
+  margin-top: 16px;
+  padding: 0;
+  overflow: visible;
+}
+
+.catalog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.catalog-head-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.catalog-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.catalog-head-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.catalog-head-meta {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.catalog-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.catalog-help {
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.catalog-help > summary {
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.catalog-help > summary::-webkit-details-marker {
+  display: none;
+}
+
+.catalog-help > summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--text-3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.catalog-help[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.catalog-help > p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* 窄屏折叠分类树的入口，宽屏不出现。 */
+.catalog-side-toggle {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 28px);
+  margin: 12px 14px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.catalog-side-toggle > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-side-caret {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.catalog-side-caret.open {
+  transform: rotate(180deg);
+}
+
+.catalog-body {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 0;
+  min-height: 320px;
+}
+
+/* ── 左侧分类树 ───────────────────────────────────────────────────────── */
+
+.catalog-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 10px;
+  border-right: 1px solid var(--border-1);
+}
+
+.catalog-tree-search,
+.catalog-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 30px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-input);
+  color: var(--text-3);
+}
+
+.catalog-tree-search input,
+.catalog-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font-size: 12px;
+  outline: none;
+}
+
+.catalog-search {
+  min-width: 180px;
+  flex: 0 1 240px;
+}
+
+.catalog-search > button {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+}
+
+.catalog-search > button:hover {
+  color: var(--text-1);
+  background: var(--hover);
+}
+
+.catalog-tree-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 520px;
+  margin-top: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.catalog-tree-empty {
+  margin: 10px 2px 0;
+  font-size: 12px;
+}
+
+.catalog-category {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+}
+
+.catalog-category:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.catalog-category.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.catalog-category > span:not(.catalog-twisty) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-category em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-twisty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.catalog-toggles {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+/* 三态开关：虚线圈 = 继承上级，实心绿 = 允许，实心红 = 禁止。 */
+.catalog-tri {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-3);
+}
+
+.catalog-tri.inherit {
+  border-style: dashed;
+  border-color: var(--border-2);
+  color: var(--text-3);
+}
+
+.catalog-tri.on {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  color: var(--success);
+}
+
+.catalog-tri.off {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+.catalog-tri:disabled {
+  opacity: 0.45;
+}
+
+button.catalog-tri:hover:not(:disabled) {
+  filter: brightness(1.2);
+}
+
+.catalog-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-1);
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* ── 右侧筛选与批量条 ─────────────────────────────────────────────────── */
+
+.catalog-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px 14px;
+}
+
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.catalog-input {
+  width: 88px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-input);
+  color: var(--text-1);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.catalog-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.catalog-level .catalog-input {
+  width: 66px;
+}
+
+.catalog-level-sep {
+  font-style: normal;
+  color: var(--text-3);
+}
+
+select.catalog-job {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-input);
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.catalog-scope {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.catalog-scope em {
+  font-style: normal;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-scan {
+  font-size: 12px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-scan.is-error {
+  color: var(--danger);
+}
+
+.catalog-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.catalog-bulk-label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.catalog-bulk .catalog-input {
+  width: 96px;
+}
+
+.catalog-bulk .catalog-input-count {
+  width: 76px;
+}
+
+.text-button.is-active {
+  color: var(--accent);
+}
+
+/* ── 已下架面板 ───────────────────────────────────────────────────────── */
+
+.catalog-offshelf {
+  padding: 10px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.catalog-offshelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.catalog-offshelf-head strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ── 表格 ─────────────────────────────────────────────────────────────── */
+
+.table-scroll.catalog-table {
+  max-height: 560px;
+  overflow: auto;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+}
+
+.catalog-table table {
+  width: 100%;
+}
+
+.catalog-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  backdrop-filter: blur(var(--blur-glass));
+}
+
+.catalog-table tbody tr:hover {
+  background: var(--hover-subtle);
+}
+
+.catalog-table tr.catalog-selected {
+  background: var(--accent-soft);
+}
+
+.catalog-table tr.catalog-offshelf-row {
+  opacity: 0.55;
+}
+
+.col-check {
+  width: 34px;
+}
+
+.col-id {
+  width: 74px;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-name {
+  min-width: 190px;
+}
+
+.col-list {
+  width: 70px;
+}
+
+.col-rarity {
+  width: 70px;
+}
+
+.col-level {
+  width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-cat {
+  min-width: 110px;
+}
+
+.col-ref {
+  width: 92px;
+}
+
+.col-sell,
+.col-buy {
+  width: 108px;
+}
+
+.col-count {
+  width: 78px;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-name {
+  color: var(--text-1);
+}
+
+.catalog-name-broken {
+  margin-left: 6px;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--warning);
+}
+
+/* 名称下方的副行（稀有度/分类/职业）只在窄屏顶替独立列时出现。 */
+.catalog-row-hint {
+  display: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.catalog-row-cat,
+.catalog-row-job {
+  color: var(--text-3);
+}
+
+.catalog-price {
+  width: 96px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-1);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-price:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.catalog-count-input {
+  width: 64px;
+}
+
+.catalog-count-fixed {
+  display: inline-block;
+  width: 64px;
+  text-align: right;
+  font-size: 12px;
+}
+
+button.listing-switch {
+  min-width: 46px;
+}
+
+.catalog-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.catalog-pager-info {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 稀有度下拉 ───────────────────────────────────────────────────────── */
+
+.rarity-select {
+  position: relative;
+  display: inline-flex;
+}
+
+.rarity-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 158px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-input);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.rarity-select-trigger:hover,
+.rarity-select-trigger.open {
+  border-color: var(--border-2);
+}
+
+.rarity-select-prefix {
+  color: var(--text-3);
+}
+
+.rarity-select-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-1);
+}
+
+.rarity-select-total {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rarity-select-caret {
+  color: var(--text-3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.rarity-select-trigger.open .rarity-select-caret {
+  transform: rotate(180deg);
+}
+
+.rarity-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+}
+
+.rarity-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.rarity-menu > button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.rarity-menu > button[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.rarity-menu > button > em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rarity-menu-name {
+  flex: 1;
+}
+
+.rarity-menu-scan {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.rarity-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 稀有度配色：沿用游戏内的固定色，不随主题变化。
+ * 选中项 `.rarity-select-value` 会带上同一个类，圆点就跟着变色。 */
+.rarity-普通 {
+  color: #c3ccd1;
+}
+.rarity-高级 {
+  color: #67a9ff;
+}
+.rarity-稀有 {
+  color: #b487ff;
+}
+.rarity-神器 {
+  color: #ff8ac6;
+}
+.rarity-史诗 {
+  color: #ffb454;
+}
+.rarity-勇者 {
+  color: #e2705a;
+}
+.rarity-传说 {
+  color: #ffd166;
+}
+
+.catalog-row-rarity {
+  font-style: normal;
+}
+
+/* ── 窄屏 ─────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1100px) {
+  .catalog-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catalog-side {
+    display: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-1);
+  }
+  .catalog-side.open {
+    display: flex;
+  }
+  .catalog-side-toggle {
+    display: flex;
+  }
+  .catalog-row-hint {
+    display: flex;
+  }
+  .catalog-head-actions {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .catalog-head {
+    padding: 10px 12px;
+  }
+  .catalog-main {
+    padding: 10px 12px 12px;
+  }
+  /* 表格列多，窄屏隐藏次要列，把稀有度/分类挪到名称下方的副行。 */
+  .col-rarity,
+  .col-level,
+  .col-ref,
+  .col-cat {
+    display: none;
+  }
+  .catalog-price {
+    width: 78px;
+  }
+  .catalog-search {
+    flex: 1 1 100%;
+  }
+  .catalog-scope {
+    flex-basis: 100%;
+  }
+  .catalog-pager {
+    justify-content: space-between;
+  }
+}

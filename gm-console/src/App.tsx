@@ -29,6 +29,7 @@ import {
   Search,
   ArrowLeft,
   PackageOpen,
+  Store,
 } from "lucide-react";
 import type { Command, Section, Selection } from "./domain";
 import { applyCommand, isDirectCommand, resolveRecipients } from "./domain";
@@ -54,6 +55,7 @@ import { ActivitiesPage } from "./pages/Activities";
 import { BenefitsPage } from "./pages/Benefits";
 import { SystemSettings } from "./pages/SystemSettings";
 import { PvfUpdate } from "./pages/PvfUpdate";
+import { AuctionBotPage } from "./pages/AuctionBot";
 import { shouldRefreshOnVisibility } from "./api/http";
 import { Settings } from "./pages/Settings";
 import { ConsoleAPI } from "./api/console";
@@ -125,6 +127,13 @@ const navigation = [
     icon: PackageOpen,
     title: "PVF 更新",
     sub: "上传新的 Script.pvf，备份后替换并选择是否重建索引。",
+  },
+  {
+    id: "auction-bot",
+    label: "拍卖行假人",
+    icon: Store,
+    title: "拍卖行假人",
+    sub: "配置假人市场的定价与上架范围，查看挂单与收购支出。",
   },
 ] as const;
 const preferenceKey = "purplemagic-glass-appearance-v1";
@@ -373,7 +382,7 @@ export function App() {
             pending.command.recipients.includes(c.id),
         )
       : [];
-  const noIdentity = ["query", "accounts", "settings", "system", "pvf", "benefits", "activities", "anti-cheat"].includes(section);
+  const noIdentity = ["query", "accounts", "settings", "system", "pvf", "benefits", "activities", "anti-cheat", "auction-bot"].includes(section);
   if (live && !state.api?.authenticated) {
     return <LiveContext.Provider value={live}>
       <div className="app-shell auth-shell">
@@ -600,7 +609,7 @@ export function App() {
                     返回反作弊
                   </button>
                 )}
-                {!["query", "benefits", "activities", "anti-cheat", "pvf"].includes(section) && (
+                {!["query", "benefits", "activities", "anti-cheat", "pvf", "auction-bot"].includes(section) && (
                   <button
                     className="secondary current-target"
                     onClick={() => setPickCharacter(true)}
@@ -673,7 +682,7 @@ export function App() {
                 <LoginPanel />
               ) : live &&
                 !live.current &&
-                !["query", "accounts", "settings", "system", "quests", "mail", "benefits", "activities", "anti-cheat", "pvf"].includes(section) ? (
+                !["query", "accounts", "settings", "system", "quests", "mail", "benefits", "activities", "anti-cheat", "pvf", "auction-bot"].includes(section) ? (
                 <div className="glass content-panel empty-character-panel">
                   <Empty
                     title="选择一位角色开始管理"
@@ -734,6 +743,8 @@ export function App() {
                     <SystemSettings {...props} />
                   ) : section === "pvf" ? (
                     <PvfUpdate {...props} />
+                  ) : section === "auction-bot" ? (
+                    <AuctionBotPage {...props} />
                   ) : section === "gm" ? (
                     <GmPage {...props} />
                   ) : (

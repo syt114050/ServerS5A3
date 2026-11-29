@@ -249,6 +249,22 @@ export class HttpClient {
   async get<T = any>(path: string, signal?: AbortSignal) {
     return this.raw<Envelope<T>>(path, "GET", undefined, undefined, signal);
   }
+  /**
+   * 一次性的长读。
+   *
+   * 只用于已知会超过默认预算的只读接口：拍卖行的品类候选集第一次打开时，
+   * 游戏服要按整份 PVF 现算（有玩家在线时几十秒），默认 12 秒的读预算会
+   * 先于服务端完成而超时。超时仍由外层 signal 与这里放宽后的预算共同约束。
+   */
+  async getSlow<T = any>(path: string, timeoutMs: number, signal?: AbortSignal) {
+    const previous = this.readTimeout;
+    this.readTimeout = Math.max(previous, timeoutMs);
+    try {
+      return await this.get<T>(path, signal);
+    } finally {
+      this.readTimeout = previous;
+    }
+  }
   async fresh<T = any>(path: string, signal?: AbortSignal) {
     const combined = signal ? AbortSignal.any([this.view.signal, signal]) : this.view.signal;
     return this.transport<Envelope<T>>(path, "GET", undefined, undefined, combined);

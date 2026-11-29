@@ -157,6 +157,14 @@ func (s *Server) v1Routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/quests/{questId}", s.v1QuestDetail)
 	mux.HandleFunc("GET /api/v1/items", s.v1Items)
 	mux.HandleFunc("GET /api/v1/items/{itemId}", s.v1ItemDetail)
+	// 拍卖行假人市场：参数、特殊名录与品类定价各自读写，各带版本号做冲突检测。
+	mux.HandleFunc("GET /api/v1/server/auction-bot", s.v1ServerAuctionBot)
+	mux.HandleFunc("GET /api/v1/server/auction-bot/specials", s.v1ServerAuctionBotSpecials)
+	writes.HandleFunc("POST /api/v1/server/auction-bot", s.v1ServerAuctionBotSave)
+	writes.HandleFunc("POST /api/v1/server/auction-bot/specials", s.v1ServerAuctionBotSpecialsSave)
+	// 品类与定价：左侧大类开关 + 逐个物品的卖价/收购价，独立版本号。
+	mux.HandleFunc("GET /api/v1/server/auction-bot/catalog", s.v1ServerAuctionBotCatalog)
+	writes.HandleFunc("POST /api/v1/server/auction-bot/catalog", s.v1ServerAuctionBotCatalogSave)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { v1Fail(w, r, 404, "not_found", "接口不存在", false) })
 	return diagnostics.Wrap("gm-api", s.cfg.Logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := diagnostics.RequestID(r.Context())
@@ -190,6 +198,11 @@ func (s *Server) v1Routes() http.Handler {
 				if pattern == "POST /api/v1/pvf/upload" {
 					timeout = 30 * time.Minute
 				}
+				// 品类定价是整表覆盖：两万多条要反序列化、校验、建索引再落库，
+				// 8 秒对满载的服偏紧，给到 30 秒（前端写预算 45 秒）。
+				if pattern == "POST /api/v1/server/auction-bot/catalog" {
+					timeout = 30 * time.Second
+				}
 				ctx, cancel := context.WithTimeout(r.Context(), timeout)
 				defer cancel()
 				if systemPolicyRoute(r.URL.Path) {
@@ -217,6 +230,12 @@ func v1ReadTimeout(pattern, path string) time.Duration {
 	// the same budget as the local query; WithTimeout preserves caller limits.
 	if pattern == "GET /api/v1/anti-cheat/{resource}" && (path == "/api/v1/anti-cheat/clears" || path == "/api/v1/anti-cheat/account-stats") {
 		return moderationStatsReadTimeout
+	}
+	// 拍卖行品类候选集第一次打开时按整份 PVF 现算（约两万件物品逐件跑
+	// 可交易/封装/商店价判定再下钻分类树）。有玩家在线时冷算要几十秒，
+	// 15 秒预算会 503，这一条单独放宽。
+	if pattern == "GET /api/v1/server/auction-bot/catalog" {
+		return 60 * time.Second
 	}
 	return 15 * time.Second
 }
