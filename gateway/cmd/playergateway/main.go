@@ -42,7 +42,7 @@ type config struct {
 	Hub             *launcherhub.Config `json:"launcher_hub,omitempty"`
 }
 
-var releaseFile = regexp.MustCompile(`^/launcher/(settings\.json|release\.json|ServerS5A3-[0-9.]+\.zip|PurpleMagic\.exe(?:\.sha256)?|DNF90-Portable-[0-9]+\.[0-9]+\.[0-9]+\.exe(?:\.sha256)?)$`)
+var releaseFile = regexp.MustCompile(`^/launcher/(settings\.json|release\.json|client-update\.json|ServerS5A3-[0-9.]+\.zip|PurpleMagic\.exe(?:\.sha256)?|DNF90-Portable-[0-9]+\.[0-9]+\.[0-9]+\.exe(?:\.sha256)?)$`)
 
 func handler(c config) http.Handler {
 	return handlerWithHub(c, nil)

@@ -115,3 +115,30 @@ func TestGMHubPrivateRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestClientUpdateManifestDistribution(t *testing.T) {
+	dir := t.TempDir()
+	body := []byte(`{"version":"v220-20261129","files":[]}`)
+	if err := os.WriteFile(filepath.Join(dir, "client-update.json"), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(config{Upstream: "http://127.0.0.1:1", ReleaseDir: dir})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/launcher/client-update.json", nil))
+	if w.Code != http.StatusOK || w.Body.String() != string(body) {
+		t.Fatal("client update manifest not served", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatal("content type", ct)
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatal("cache control", got)
+	}
+	for _, path := range []string{"/launcher/client-update.json?x=1", "/launcher/client-update.json.bak", "/launcher/Client-Update.json"} {
+		missing := httptest.NewRecorder()
+		h.ServeHTTP(missing, httptest.NewRequest("GET", path, nil))
+		if missing.Code != http.StatusNotFound {
+			t.Fatal("unexpected manifest route", path, missing.Code)
+		}
+	}
+}

@@ -168,8 +168,14 @@ profile["PvfSha256"] = pvf_sha
 if exe_sha:
     profile["ExeSha256"] = exe_sha
 
-# 幂等判断：若指纹与 version 都未变化，说明已经是最新，无需动作。
-changed = (pvf_sha != old_pvf) or (exe_sha and exe_sha != old_exe)
+# 幂等判断：指纹与文件清单都未变化才算最新。只比指纹会漏掉
+# 「profile 已推进但 content.files 缺项」的坏状态（2026-11-29：清单只剩
+# Script.pvf，登录器按 files>=2 的规则拒绝整份发布，回退旧缓存后要求下载
+# 已下线的 PVF，表现为「请先完成客户端资源更新」）。
+def _sig(items):
+    return sorted((f.get("Path", ""), int(f.get("Length", 0) or 0), (f.get("Sha256") or "").lower()) for f in items)
+same_files = _sig(content.get("files") or []) == _sig(files)
+changed = (pvf_sha != old_pvf) or (exe_sha and exe_sha != old_exe) or not same_files
 
 with open(os.path.join(work, "new_state.json"), "w", encoding="utf-8") as f:
     json.dump(state, f, ensure_ascii=False, indent=2); f.write("\n")
@@ -188,12 +194,60 @@ with open(os.path.join(work, "summary.json"), "w", encoding="utf-8") as f:
     json.dump(summary, f, ensure_ascii=False, indent=2); f.write("\n")
 PY
 
+# 发布目录：网关的 release_dir（/data/releases 是指向 selfhost/releases 的软链）。
+# 客户端更新器从这个目录取 /launcher/client-update.json。
+RELEASE_DIR="${LAUNCHER_SYNC_RELEASE_DIR:-/data/releases}"
+
+# 生成客户端更新清单：只收录 content.files 里登记过、且源文件摘要仍一致的文件。
+# MD5 供更新器预检（一致即跳过），SHA256 用于下载后强校验。
+write_client_manifest() {
+  [ "$DRY_RUN" = "1" ] && return 0
+  [ -d "$RELEASE_DIR" ] || { say "更新清单  : 跳过（$RELEASE_DIR 不存在）"; return 0; }
+  python3 - "$STATE_JSON" "$PVF_PATH" "$EXE_PATH" "$WORK/client-update.json" <<'PY' || { say "更新清单  : 生成失败（不影响发布）"; return 0; }
+import datetime, hashlib, json, os, sys
+state_path, pvf_path, exe_path, out_path = sys.argv[1:5]
+state = json.load(open(state_path, encoding="utf-8"))
+pub = state["published"]; content = pub.get("content") or {}
+sources = {"Script.pvf": pvf_path, "DNF.exe": exe_path}
+def digests(path):
+    m = hashlib.md5(); s = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            m.update(chunk); s.update(chunk)
+    return m.hexdigest(), s.hexdigest()
+files = []
+for item in content.get("files") or []:
+    src = sources.get(item.get("Path"))
+    if not src or not os.path.isfile(src):
+        continue
+    size = os.path.getsize(src)
+    if size != int(item.get("Length", -1)):
+        print("skip %s: size mismatch" % item.get("Path"), file=sys.stderr); continue
+    md5, sha = digests(src)
+    if sha != (item.get("Sha256") or "").lower():
+        print("skip %s: sha256 mismatch" % item.get("Path"), file=sys.stderr); continue
+    files.append({"path": item["Path"], "size": size, "md5": md5,
+                  "sha256": sha, "url": "/blobs/" + sha})
+doc = {"version": content.get("version", ""),
+       "generatedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+       "baseUrl": pub["profile"]["ApiUrl"].rstrip("/"),
+       "files": files}
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2); f.write("\n")
+print("manifest files: %d" % len(files))
+PY
+  install -o purple -g purple -m 0644 "$WORK/client-update.json" "$RELEASE_DIR/client-update.json" \
+    || { say "更新清单  : 写入失败（不影响发布）"; return 0; }
+  say "更新清单  : $RELEASE_DIR/client-update.json ($(python3 -c "import json;print(len(json.load(open('$RELEASE_DIR/client-update.json'))['files']))") 个文件)"
+}
+
 summary=$(python3 -c "import json;d=json.load(open('$WORK/summary.json'));print(json.dumps(d))")
 
 write_state verify running 10 "校验游戏端 PVF 与已发布清单"
 say "当前发布  : pvf ${PVF_SHA:0:16} / exe ${EXE_SHA:+${EXE_SHA:0:16}}"
 if ! python3 -c "import json,sys;sys.exit(0 if json.load(open('$WORK/summary.json'))['changed'] else 1)"; then
   say "已是最新，无需同步"
+  write_client_manifest
   write_state done done 100 "已是最新，无需同步"
   DONE=1
   exit 0
@@ -232,6 +286,7 @@ apply() { # src dst
 }
 apply "$WORK/new_state.json" "$STATE_JSON"
 apply "$WORK/new_profile.json" "$PROFILE_FILE"
+write_client_manifest
 
 # 3) 重启网关让新签名生效。
 if [ "$NO_RESTART" = "0" ]; then
