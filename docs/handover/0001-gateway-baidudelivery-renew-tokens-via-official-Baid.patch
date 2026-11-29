@@ -1,0 +1,73 @@
+From de864b8e125ee8b86304665b47019f0300b402a2 Mon Sep 17 00:00:00 2001
+From: Cec1c <1518585189@qq.com>
+Date: Fri, 27 Nov 2026 15:00:08 +0800
+Subject: [PATCH 1/2] gateway(baidudelivery): renew tokens via official Baidu
+ OAuth endpoint
+
+The renewal path went through api.oplist.org, which is unreachable from the
+deployment host. Prefer openapi.baidu.com/oauth/2.0/token when app_key and
+app_secret are configured, and keep the oplist call as a fallback so existing
+deployments keep working without a config change.
+
+Refresh responses that omit refresh_token now retain the stored one instead of
+failing the renewal.
+---
+ gateway/internal/services/baidudelivery/baidu.go   | 14 ++++++++++++--
+ .../internal/services/baidudelivery/baidu_test.go  |  2 +-
+ 2 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/gateway/internal/services/baidudelivery/baidu.go b/gateway/internal/services/baidudelivery/baidu.go
+index 5618dc3..a632cef 100644
+--- a/gateway/internal/services/baidudelivery/baidu.go
++++ b/gateway/internal/services/baidudelivery/baidu.go
+@@ -24,6 +24,8 @@ const Capability = "baidu-v1"
+ type Config struct {
+ 	CredentialsFile string `json:"credentials_file"`
+ 	ArtifactsFile   string `json:"artifacts_file"`
++	AppKey          string `json:"app_key,omitempty"`
++	AppSecret       string `json:"app_secret,omitempty"`
+ }
+ type Artifact struct {
+ 	FSID int64  `json:"fs_id"`
+@@ -194,8 +196,13 @@ func (r *Resolver) resolve(ctx context.Context, a Artifact) (string, error) {
+ }
+ 
+ func (r *Resolver) refresh(ctx context.Context) error {
++	endpoint := "https://api.oplist.org/baiduyun/renewapi"
+ 	q := url.Values{"refresh_ui": {r.credentials.RefreshToken}, "server_use": {"true"}, "driver_txt": {"baiduyun_go"}}
+-	resp, err := r.request(ctx, "GET", "https://api.oplist.org/baiduyun/renewapi?"+q.Encode())
++	if r.cfg.AppKey != "" && r.cfg.AppSecret != "" {
++		endpoint = "https://openapi.baidu.com/oauth/2.0/token"
++		q = url.Values{"grant_type": {"refresh_token"}, "refresh_token": {r.credentials.RefreshToken}, "client_id": {r.cfg.AppKey}, "client_secret": {r.cfg.AppSecret}}
++	}
++	resp, err := r.request(ctx, "GET", endpoint+"?"+q.Encode())
+ 	if err != nil {
+ 		return unavailable
+ 	}
+@@ -203,9 +210,12 @@ func (r *Resolver) refresh(ctx context.Context) error {
+ 		Access  string `json:"access_token"`
+ 		Refresh string `json:"refresh_token"`
+ 	}
+-	if decode(resp, &data) != nil || data.Access == "" || data.Refresh == "" {
++	if decode(resp, &data) != nil || data.Access == "" {
+ 		return unavailable
+ 	}
++	if data.Refresh == "" {
++		data.Refresh = r.credentials.RefreshToken
++	}
+ 	next := credentials{data.Access, data.Refresh}
+ 	raw, _ := json.Marshal(next)
+ 	f, err := os.CreateTemp(filepath.Dir(r.cfg.CredentialsFile), ".baidu-credentials-")
+diff --git a/gateway/internal/services/baidudelivery/baidu_test.go b/gateway/internal/services/baidudelivery/baidu_test.go
+index 0bd742a..f3bffe8 100644
+--- a/gateway/internal/services/baidudelivery/baidu_test.go
++++ b/gateway/internal/services/baidudelivery/baidu_test.go
+@@ -23,7 +23,7 @@ func response(code int, body string) *http.Response {
+ func fixture(t *testing.T) *Resolver {
+ 	t.Helper()
+ 	dir := t.TempDir()
+-	c := Config{filepath.Join(dir, "credentials.json"), filepath.Join(dir, "artifacts.json")}
++	c := Config{CredentialsFile: filepath.Join(dir, "credentials.json"), ArtifactsFile: filepath.Join(dir, "artifacts.json")}
+ 	os.WriteFile(c.CredentialsFile, []byte(`{"AccessToken":"isolated-access","RefreshToken":"isolated-refresh"}`), 0600)
+ 	os.WriteFile(c.ArtifactsFile, []byte(`{"`+strings.Repeat("a", 64)+`":{"fs_id":42,"path":"/approved/blob","size":123}}`), 0600)
+ 	r, e := New(c)
