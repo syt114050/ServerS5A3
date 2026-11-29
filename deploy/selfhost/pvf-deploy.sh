@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# PVF 部署：校验 -> 备份 -> 原子替换 -> 更新配置哈希（含网关管理代次） -> 重建索引 -> 重启服务
+# PVF 部署：校验 -> 备份 -> 原子替换 -> 更新配置哈希（含网关管理代次） -> 重建索引
+#            -> 重启游戏服 -> 同步登录器分发链 -> 重启网关（一次） -> 重启 GM
+# 上传一次即完成全链路：游戏端、索引、GM、网关、登录器分发清单。
 #
 # 仅供 GM 服务以 sudo 调用，路径与动作全部固定在脚本内：
 #   pvf-deploy <候选文件> <期望 sha256>
@@ -13,6 +15,7 @@ GMTOOL=/opt/purplemagic/bin/gmtool
 INDEXER_JSON=/opt/purplemagic/runtime/selfhost/indexer.json
 SERVICE_JSON=/opt/purplemagic/runtime/selfhost/service.json
 GATEWAY_JSON=/opt/purplemagic/runtime/selfhost/gateway.json
+LAUNCHER_SYNC=/opt/purplemagic/bin/launcher-sync
 PROFILE_JSON=/data/purplemagic-input/profile.json
 
 # PVF 的三个使用位置，缺一不可
@@ -188,6 +191,25 @@ for _ in $(seq 1 60); do
 done
 [ "$ready" = "1" ] || fail "游戏服务未在 3 分钟内监听 7001"
 
+# 登录器分发链（state.json / content-blobs / player-profile）必须跟着推进，
+# 否则客户端拉到的还是旧包。放在网关重启之前，让下面那一次重启同时生效。
+PHASE=launcher-sync PROGRESS=95 MESSAGE="正在同步登录器分发链"
+state_write
+SYNC_OK=1
+if [ "${PVF_DEPLOY_SKIP_LAUNCHER_SYNC:-0}" = "1" ]; then
+  echo "launcher-sync skipped (PVF_DEPLOY_SKIP_LAUNCHER_SYNC=1)" >>"$LOG"
+elif [ -x "$LAUNCHER_SYNC" ]; then
+  # 失败不回滚 PVF：游戏端已经就绪，同步链可以稍后在 GM 页面重试。
+  if "$LAUNCHER_SYNC" --no-restart --pvf-sha "$SRC_SHA" >>"$LOG" 2>&1; then
+    echo "launcher-sync ok" >>"$LOG"
+  else
+    SYNC_OK=0
+    echo "launcher-sync failed; 可在 GM 页面重试" >>"$LOG"
+  fi
+else
+  echo "launcher-sync not found at $LAUNCHER_SYNC; skipped" >>"$LOG"
+fi
+
 # 网关在启动时把 management.pvfSha256 读进内存，改配置不重启不生效；
 # 必须等游戏服开始监听后再重启，否则网关的管理客户端会先撞上不可用的上游。
 PHASE=restart PROGRESS=97 MESSAGE="正在重启游戏网关"
@@ -200,7 +222,8 @@ for _ in $(seq 1 30); do
 done
 [ "$gw_ready" = "1" ] || fail "游戏网关未在 30 秒内监听 18444"
 
-PHASE=done PROGRESS=100 MESSAGE="PVF 已部署，正在重启 GM 服务"
+PHASE=done PROGRESS=100 MESSAGE="PVF 已部署，登录器链已同步，正在重启 GM 服务"
+[ "$SYNC_OK" = "1" ] || MESSAGE="PVF 已部署；登录器链同步失败，请在 GM 页面点「重新同步登录器链」"
 STATUS=done
 state_write
 echo "OK $SRC_SHA" | tee -a "$LOG"

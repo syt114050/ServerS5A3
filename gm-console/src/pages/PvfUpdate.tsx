@@ -40,7 +40,11 @@ const PHASE_LABEL: Record<string, string> = {
   "index-pvf": "重建 PVF 索引",
   "index-items": "重建物品索引",
   "index-quests": "重建任务索引",
+  "launcher-sync": "同步登录器链",
+  stage: "写入分发文件",
+  apply: "更新分发清单",
   restart: "重启服务",
+  failed: "失败",
   done: "完成",
 };
 
@@ -264,8 +268,8 @@ export function PvfUpdate({ notify }: PageProps) {
         </div>
         <div className="form-section">
           <p className="muted">
-            上传 PVF 只会替换游戏端文件与索引，登录器分发链（客户端下载清单）不会自动跟随。
-            部署完成后点这里把登录器链推进到游戏端正在运行的 PVF / EXE，保持两者代次一致。
+            部署 PVF 时，流程末尾会自动把登录器分发链推进到新版本（客户端下载清单、版本号与序号一并更新），
+            上传后无需再手动操作。此按钮用于部署日志提示同步失败时重试，或手工替换 DNF.exe 后补推一次。
           </p>
           {!syncStatus?.enabled && (
             <p className="muted">
@@ -274,7 +278,7 @@ export function PvfUpdate({ notify }: PageProps) {
           )}
           <button className="primary" onClick={() => void syncLauncher()} disabled={syncing || syncRunning || !syncStatus?.enabled}>
             {syncing || syncRunning ? <LoaderCircle size={16} className="spin" /> : <Link2 size={16} />}
-            同步登录器链
+            重新同步登录器链
           </button>
           {syncStatus?.sync && (
             <div className="form-section">

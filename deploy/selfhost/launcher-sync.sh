@@ -2,7 +2,8 @@
 # launcher-sync - 把登录器分发链（published）推进到游戏端正在运行的 PVF/EXE。
 #
 # 背景：GM 上传 PVF 只换游戏端文件 + 重建索引，不碰登录器链的 state.json，
-# 导致「游戏端代次」与「登录器分发代次」不一致。本脚本补齐这一步。
+# 导致「游戏端代次」与「登录器分发代次」不一致。本脚本补齐这一步，
+# 现在也由 pvf-deploy 在部署末尾自动调用（--no-restart），上传即完成全链路。
 #
 # 用法：
 #   launcher-sync [--pvf-sha <sha>] [--exe-sha <sha>] [--version-label <v>]
@@ -27,6 +28,11 @@ PROFILE_FILE="/data/private/player-profile.json"
 PVF_PATH="/data/assets/Script.pvf"
 EXE_PATH="/data/assets/DNF.exe"
 SERVICE="${LAUNCHER_SYNC_SERVICE:-purplemagic-gateway}"
+# 进度状态文件：GM 页面的「登录器链同步」区块直接读它。脚本被 pvf-deploy 调用时
+# 也写同一份，因此自动同步与手动同步在控制台看到的是同一条状态。
+# 必须放在 purple 可写的目录（/data 本身是 root 755，purple 无法在其中建临时文件）。
+STATE_FILE="${LAUNCHER_SYNC_STATE:-/data/gm/launcher-sync-state.json}"
+STARTED_AT=$(date -Is)
 
 PVF_SHA=""
 EXE_SHA=""
@@ -36,6 +42,29 @@ NO_RESTART=0
 
 die() { printf 'launcher-sync: %s\n' "$*" >&2; exit 1; }
 say() { printf '[launcher-sync] %s\n' "$*"; }
+
+# 写进度给 GM 控制台。状态文件可能由 root（pvf-deploy）或 purple（sudo 委托）创建，
+# 统一改成 purple 可读，否则 GM 进程读不到会一直显示旧状态。
+write_state() { # phase status progress message
+  [ -n "$STATE_FILE" ] || return 0
+  [ "$DRY_RUN" = "1" ] && return 0
+  python3 - "$STATE_FILE" "$1" "$2" "$3" "$4" "$STARTED_AT" <<'PY' || true
+import datetime,json,os,sys
+path,phase,status,progress,message,started=sys.argv[1:7]
+now=datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+data={"phase":phase,"status":status,"progress":int(progress),"message":message,
+      "startedAt":started,"updatedAt":now}
+tmp=path+".tmp"
+with open(tmp,"w",encoding="utf-8") as f:
+    json.dump(data,f,ensure_ascii=False,indent=2); f.write("\n")
+os.replace(tmp,path)
+PY
+  chown purple:purple "$STATE_FILE" 2>/dev/null || true
+  chmod 640 "$STATE_FILE" 2>/dev/null || true
+}
+
+DONE=0
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "$DONE" != "1" ]; then write_state failed failed 0 "同步失败，请查看脚本输出或部署日志"; fi' EXIT
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -161,9 +190,12 @@ PY
 
 summary=$(python3 -c "import json;d=json.load(open('$WORK/summary.json'));print(json.dumps(d))")
 
+write_state verify running 10 "校验游戏端 PVF 与已发布清单"
 say "当前发布  : pvf ${PVF_SHA:0:16} / exe ${EXE_SHA:+${EXE_SHA:0:16}}"
 if ! python3 -c "import json,sys;sys.exit(0 if json.load(open('$WORK/summary.json'))['changed'] else 1)"; then
   say "已是最新，无需同步"
+  write_state done done 100 "已是最新，无需同步"
+  DONE=1
   exit 0
 fi
 
@@ -179,6 +211,7 @@ SHA8=${PVF_SHA:0:8}
 
 # 1) 放本地 blob（幂等：已存在且大小一致就跳过）。
 say "staging blobs"
+write_state stage running 40 "写入分发 blob"
 install -o purple -g purple -m 0644 "$PVF_PATH" "$BLOB_DIR/$PVF_SHA"
 if [ -n "$EXE_SHA" ] && [ -f "$EXE_PATH" ]; then
   install -o purple -g purple -m 0644 "$EXE_PATH" "$BLOB_DIR/$EXE_SHA"
@@ -186,6 +219,7 @@ fi
 
 # 2) 备份 + 原子替换 state.json 与 profile。
 say "backing up and applying"
+write_state apply running 70 "更新分发清单与玩家配置"
 cp -a "$STATE_JSON" "$STATE_JSON.bak-$SHA8-$STAMP"
 cp -a "$PROFILE_FILE" "$PROFILE_FILE.bak-$SHA8-$STAMP"
 
@@ -202,8 +236,11 @@ apply "$WORK/new_profile.json" "$PROFILE_FILE"
 # 3) 重启网关让新签名生效。
 if [ "$NO_RESTART" = "0" ]; then
   say "restarting $SERVICE"
+  write_state restart running 85 "重启网关"
   systemctl restart "$SERVICE" || { say "网关重启失败（状态已写入，可稍后手动重启）"; }
 fi
 
 newver=$(python3 -c "import json;print(json.load(open('$WORK/summary.json'))['newVersion'])")
+write_state done done 100 "登录器链已推进到 $newver（pvf ${PVF_SHA:0:8}）"
+DONE=1
 say "完成：登录器链已推进到 $PVF_SHA（version $newver）"
