@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PVF 部署：校验 -> 备份 -> 原子替换 -> 更新配置哈希 -> 重建索引 -> 重启服务
+# PVF 部署：校验 -> 备份 -> 原子替换 -> 更新配置哈希（含网关管理代次） -> 重建索引 -> 重启服务
 #
 # 仅供 GM 服务以 sudo 调用，路径与动作全部固定在脚本内：
 #   pvf-deploy <候选文件> <期望 sha256>
@@ -12,6 +12,7 @@ LOCK=/data/pvf-deploy.lock
 GMTOOL=/opt/purplemagic/bin/gmtool
 INDEXER_JSON=/opt/purplemagic/runtime/selfhost/indexer.json
 SERVICE_JSON=/opt/purplemagic/runtime/selfhost/service.json
+GATEWAY_JSON=/opt/purplemagic/runtime/selfhost/gateway.json
 PROFILE_JSON=/data/purplemagic-input/profile.json
 
 # PVF 的三个使用位置，缺一不可
@@ -95,6 +96,7 @@ mkdir -p "$BACKUP_DIR"
 cp -p "${TARGETS[0]}" "$BACKUP_DIR/Script.pvf" || fail "备份 PVF 失败"
 cp -p "$PROFILE_JSON" "$BACKUP_DIR/profile.json" 2>/dev/null || true
 cp -p "$SERVICE_JSON" "$BACKUP_DIR/service.json" 2>/dev/null || true
+cp -p "$GATEWAY_JSON" "$BACKUP_DIR/gateway.json" 2>/dev/null || true
 cp -p "$INDEXER_JSON" "$BACKUP_DIR/indexer.json" 2>/dev/null || true
 sha256sum "$BACKUP_DIR/Script.pvf" >> "$BACKUP_DIR/SHA256SUMS" 2>/dev/null || true
 
@@ -110,20 +112,32 @@ done
 
 PHASE=config PROGRESS=20 MESSAGE="正在更新配置中的 PVF 摘要"
 state_write
-python3 - "$PROFILE_JSON" "$SERVICE_JSON" "$INDEXER_JSON" "$SRC_SHA" <<'PY' || fail "更新配置摘要失败"
-import json,sys
-sha=sys.argv[4]
-for path in sys.argv[1:4]:
+python3 - "$PROFILE_JSON" "$SERVICE_JSON" "$GATEWAY_JSON" "$INDEXER_JSON" "$SRC_SHA" <<'PY' || fail "更新配置摘要失败"
+import json,os,stat,sys
+sha=sys.argv[-1]
+for path in sys.argv[1:-1]:
     try:
+        st=os.stat(path)
         with open(path,encoding="utf-8") as f: d=json.load(f)
     except FileNotFoundError:
         continue
     if "PvfSha256" in d: d["PvfSha256"]=sha
     if "pvfSha256" in d: d["pvfSha256"]=sha
-    if isinstance(d.get("gateway"),dict) and "pvfSha256" in d["gateway"]: d["gateway"]["pvfSha256"]=sha
+    # service.json 的 gateway.pvfSha256 与 gateway.json 的 management.pvfSha256 /
+    # management.catalog.pvfSha256 都是服务间握手的「代次」。只改游戏服不改网关，
+    # GM 的每个经网关请求都会得到 403，并被翻译成「游戏网关与 PVF 代次不一致」。
+    for key in ("gateway","management"):
+        node=d.get(key)
+        if not isinstance(node,dict): continue
+        if "pvfSha256" in node: node["pvfSha256"]=sha
+        if isinstance(node.get("catalog"),dict) and "pvfSha256" in node["catalog"]: node["catalog"]["pvfSha256"]=sha
     tmp=path+".tmp"
     with open(tmp,"w",encoding="utf-8") as f: json.dump(d,f,ensure_ascii=False,indent=2); f.write("\n")
-    import os; os.replace(tmp,path)
+    # 配置属主各不相同（service.json 是 root、gateway.json 是 purple），
+    # os.replace 后必须还原权限，否则对应服务读不到配置直接起不来。
+    if hasattr(os,"chown"): os.chown(tmp,st.st_uid,st.st_gid)
+    os.chmod(tmp,stat.S_IMODE(st.st_mode))
+    os.replace(tmp,path)
 PY
 
 PHASE=index-pvf PROGRESS=22 MESSAGE="正在重建 PVF 索引"
@@ -173,6 +187,18 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 [ "$ready" = "1" ] || fail "游戏服务未在 3 分钟内监听 7001"
+
+# 网关在启动时把 management.pvfSha256 读进内存，改配置不重启不生效；
+# 必须等游戏服开始监听后再重启，否则网关的管理客户端会先撞上不可用的上游。
+PHASE=restart PROGRESS=97 MESSAGE="正在重启游戏网关"
+state_write
+systemctl restart purplemagic-gateway >>"$LOG" 2>&1 || fail "游戏网关重启失败"
+gw_ready=0
+for _ in $(seq 1 30); do
+  if ss -lnt 2>/dev/null | grep -q ":18444 "; then gw_ready=1; break; fi
+  sleep 1
+done
+[ "$gw_ready" = "1" ] || fail "游戏网关未在 30 秒内监听 18444"
 
 PHASE=done PROGRESS=100 MESSAGE="PVF 已部署，正在重启 GM 服务"
 STATUS=done
