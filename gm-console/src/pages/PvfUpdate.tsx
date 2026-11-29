@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileUp, LoaderCircle, PackageOpen, RefreshCw, ShieldAlert } from "lucide-react";
+import { FileUp, Link2, LoaderCircle, PackageOpen, RefreshCw, ShieldAlert } from "lucide-react";
 import type { PageProps } from "../ui";
 
 type DeployState = {
@@ -23,6 +23,12 @@ type Status = {
   currentSize?: number;
   rebuildPending: boolean;
   deploy?: DeployState;
+};
+
+type SyncStatus = {
+  enabled: boolean;
+  busy?: boolean;
+  sync?: DeployState;
 };
 
 const PHASE_LABEL: Record<string, string> = {
@@ -49,9 +55,11 @@ function mb(bytes?: number) {
 
 export function PvfUpdate({ notify }: PageProps) {
   const [status, setStatus] = useState<Status | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [uploaded, setUploaded] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
@@ -67,17 +75,59 @@ export function PvfUpdate({ notify }: PageProps) {
     }
   }, []);
 
+  const loadSync = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/pvf/launcher-sync", { credentials: "same-origin" });
+      const body = await res.json();
+      if (body.error) throw new Error(body.error.message);
+      setSyncStatus(body.data as SyncStatus);
+    } catch {
+      // 同步接口不可用时不打扰主流程。
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadSync();
+  }, [load, loadSync]);
 
   const running = !!status?.deploy && status.deploy.status === "running";
+  const syncRunning = !!syncStatus?.busy;
 
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => void load(), 3000);
     return () => clearInterval(timer);
   }, [running, load]);
+
+  useEffect(() => {
+    if (!syncRunning) return;
+    const timer = setInterval(() => void loadSync(), 3000);
+    return () => clearInterval(timer);
+  }, [syncRunning, loadSync]);
+
+  async function syncLauncher() {
+    setSyncing(true);
+    try {
+      const caps = await fetch("/api/v1/capabilities", { credentials: "same-origin" }).then(r => r.json());
+      const token = caps?.data?.csrfToken as string | undefined;
+      if (!token) throw new Error("无法获取写入令牌，请重新登录");
+      const res = await fetch("/api/v1/pvf/launcher-sync", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+        body: "{}",
+      });
+      const body = await res.json();
+      if (!res.ok || body.error) throw new Error(body?.error?.message ?? `同步失败（${res.status}）`);
+      notify("已开始同步登录器链");
+      await loadSync();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function upload() {
     if (!file) return;
@@ -202,6 +252,46 @@ export function PvfUpdate({ notify }: PageProps) {
           </div>
         </section>
       )}
+
+      <section className="glass content-panel">
+        <div className="panel-heading">
+          <h2>
+            <Link2 size={18} /> 登录器链同步
+          </h2>
+          <button className="ghost" onClick={() => void loadSync()} disabled={syncing}>
+            <RefreshCw size={16} /> 刷新
+          </button>
+        </div>
+        <div className="form-section">
+          <p className="muted">
+            上传 PVF 只会替换游戏端文件与索引，登录器分发链（客户端下载清单）不会自动跟随。
+            部署完成后点这里把登录器链推进到游戏端正在运行的 PVF / EXE，保持两者代次一致。
+          </p>
+          {!syncStatus?.enabled && (
+            <p className="muted">
+              <ShieldAlert size={16} /> 当前服务未启用同步脚本，此功能不可用。
+            </p>
+          )}
+          <button className="primary" onClick={() => void syncLauncher()} disabled={syncing || syncRunning || !syncStatus?.enabled}>
+            {syncing || syncRunning ? <LoaderCircle size={16} className="spin" /> : <Link2 size={16} />}
+            同步登录器链
+          </button>
+          {syncStatus?.sync && (
+            <div className="form-section">
+              <p>
+                {PHASE_LABEL[syncStatus.sync.phase] ?? syncStatus.sync.phase} · {syncStatus.sync.progress}%
+              </p>
+              <p className="muted">{syncStatus.sync.message}</p>
+              {syncStatus.sync.sha256 && (
+                <p className="muted">
+                  目标 {short(syncStatus.sync.sha256)} · 更新于{" "}
+                  {syncStatus.sync.updatedAt ? new Date(syncStatus.sync.updatedAt).toLocaleString("zh-CN") : "—"}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

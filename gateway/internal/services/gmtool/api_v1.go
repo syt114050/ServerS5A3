@@ -149,6 +149,8 @@ func (s *Server) v1Routes() http.Handler {
 	writes.HandleFunc("POST /api/v1/settings/pvf", s.v1PVFMode)
 	mux.HandleFunc("GET /api/v1/pvf/deploy", s.v1PVFDeployStatus)
 	writes.HandleFunc("POST /api/v1/pvf/upload", s.v1PVFUpload)
+	mux.HandleFunc("GET /api/v1/pvf/launcher-sync", s.v1LauncherSyncStatus)
+	writes.HandleFunc("POST /api/v1/pvf/launcher-sync", s.v1LauncherSync)
 	mux.HandleFunc("GET /api/v1/benefits/idle", s.v1IdleBenefits)
 	writes.HandleFunc("POST /api/v1/benefits/idle", s.v1SaveIdleBenefits)
 	mux.HandleFunc("GET /api/v1/benefits/signup", s.v1SignupBenefits)

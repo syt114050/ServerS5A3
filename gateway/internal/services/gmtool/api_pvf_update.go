@@ -167,6 +167,98 @@ func (s *Server) v1PVFUpload(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// v1LauncherSyncStatus 返回「登录器链同步」是否可用，以及最近一次同步结果。
+// 结果由 root 脚本写入一个独立状态文件，字段与 PVF 部署状态同构。
+func (s *Server) v1LauncherSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		v1Fail(w, r, 400, "invalid_query", "同步状态查询参数无效", false)
+		return
+	}
+	out := map[string]any{"enabled": s.cfg.LauncherSyncScript != ""}
+	if s.cfg.LauncherSyncStatePath != "" {
+		if raw, err := os.ReadFile(s.cfg.LauncherSyncStatePath); err == nil {
+			var st pvfDeployState
+			if json.Unmarshal(raw, &st) == nil && st.Phase != "" {
+				out["sync"] = &st
+				out["busy"] = st.Status == "running" || st.Phase == "queued"
+			}
+		}
+	}
+	v1Reply(w, r, 200, v1Envelope{Data: out})
+}
+
+// v1LauncherSync 触发「同步登录器链」：把登录器分发链推进到游戏端正在运行的
+// PVF/EXE。委托 root 脚本 launcher-sync 执行，本接口只负责校验与触发。
+func (s *Server) v1LauncherSync(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.LauncherSyncScript == "" {
+		v1Fail(w, r, 503, "launcher_sync_unavailable", "当前服务未安装登录器链同步脚本", false)
+		return
+	}
+	if state := s.readLauncherSyncState(); state != nil && (state.Status == "running" || state.Phase == "queued") {
+		v1Fail(w, r, 409, "launcher_sync_busy", "已有同步正在进行，请等待完成", true)
+		return
+	}
+	// 可选显式覆盖：不传则脚本按游戏端实际文件自动计算。
+	var input struct {
+		PvfSHA256 string `json:"pvfSha256"`
+		ExeSHA256 string `json:"exeSha256"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&input)
+
+	args := []string{"-n", s.cfg.LauncherSyncScript}
+	if input.PvfSHA256 != "" {
+		args = append(args, "--pvf-sha", input.PvfSHA256)
+	}
+	if input.ExeSHA256 != "" {
+		args = append(args, "--exe-sha", input.ExeSHA256)
+	}
+	if err := s.writeLauncherSyncQueued(); err != nil {
+		s.cfg.Logger("launcher sync state write failed: %v", err)
+	}
+	cmd := exec.Command("sudo", args...)
+	if err := cmd.Start(); err != nil {
+		v1Fail(w, r, 503, "launcher_sync_failed", "无法启动同步脚本："+err.Error(), true)
+		return
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			s.cfg.Logger("launcher sync exited: %v", err)
+		}
+	}()
+	v1Reply(w, r, 202, v1Envelope{Data: map[string]any{
+		"message": "已开始同步登录器链，请等待完成",
+	}})
+}
+
+func (s *Server) readLauncherSyncState() *pvfDeployState {
+	if s.cfg.LauncherSyncStatePath == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(s.cfg.LauncherSyncStatePath)
+	if err != nil {
+		return nil
+	}
+	var state pvfDeployState
+	if json.Unmarshal(raw, &state) != nil || state.Phase == "" {
+		return nil
+	}
+	return &state
+}
+
+func (s *Server) writeLauncherSyncQueued() error {
+	if s.cfg.LauncherSyncStatePath == "" {
+		return nil
+	}
+	now := time.Now().Format(time.RFC3339)
+	state := pvfDeployState{Phase: "queued", Status: "running", Progress: 0,
+		Message: "已排队，等待同步脚本接管", StartedAt: now, UpdatedAt: now}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.cfg.LauncherSyncStatePath, raw, 0o640)
+}
+
 func (s *Server) readPVFDeployState() *pvfDeployState {
 	if s.cfg.PVFDeployStatePath == "" {
 		return nil

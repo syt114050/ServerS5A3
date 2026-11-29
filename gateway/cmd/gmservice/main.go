@@ -35,6 +35,8 @@ type config struct {
 	PVFDeployScript  string             `json:"pvfDeployScript,omitempty"`
 	PVFStagingDir    string             `json:"pvfStagingDir,omitempty"`
 	PVFDeployState   string             `json:"pvfDeployStatePath,omitempty"`
+	LauncherSync     string             `json:"launcherSyncScript,omitempty"`
+	LauncherSyncState string            `json:"launcherSyncStatePath,omitempty"`
 	PVFSHA256        string             `json:"pvfSha256,omitempty"`
 	PVFIndexPath     string             `json:"pvfIndexPath"`
 	PVFModeStatePath string             `json:"pvfModeStatePath,omitempty"`
@@ -105,7 +107,7 @@ func run(ctx context.Context, path string) error {
 	if pvfSha == "" {
 		pvfSha = c.Gateway.PVFSHA256
 	}
-	s, e := gmtool.NewCatalog(ctx, gmtool.Config{Password: c.LoginKeySHA256, LoginKeySHA256: c.LoginKeySHA256, SessionStorePath: c.SessionStorePath, ItemIndexCachePath: c.ItemIndexPath, PVFPath: c.PVFPath, PVFSHA256: pvfSha, PVFDeployScript: c.PVFDeployScript, PVFStagingDir: c.PVFStagingDir, PVFDeployStatePath: c.PVFDeployState, Logger: logger}, source)
+	s, e := gmtool.NewCatalog(ctx, gmtool.Config{Password: c.LoginKeySHA256, LoginKeySHA256: c.LoginKeySHA256, SessionStorePath: c.SessionStorePath, ItemIndexCachePath: c.ItemIndexPath, PVFPath: c.PVFPath, PVFSHA256: pvfSha, PVFDeployScript: c.PVFDeployScript, PVFStagingDir: c.PVFStagingDir, PVFDeployStatePath: c.PVFDeployState, LauncherSyncScript: c.LauncherSync, LauncherSyncStatePath: c.LauncherSyncState, Logger: logger}, source)
 	if e != nil {
 		return e
 	}

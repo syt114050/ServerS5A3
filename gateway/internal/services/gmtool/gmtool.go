@@ -86,6 +86,12 @@ type Config struct {
 	PVFStagingDir string
 	// PVFDeployStatePath 是部署脚本写入的阶段状态文件（JSON）。
 	PVFDeployStatePath string
+	// LauncherSyncScript 非空时启用「同步登录器链」接口：GM 上传 PVF 后调用，
+	// 把登录器分发链（state.json 的 published）推进到游戏端正在运行的 PVF/EXE。
+	// 与 PVFDeployScript 一样，脚本必须 root 拥有并经 sudoers 对 GM 账号免密。
+	LauncherSyncScript string
+	// LauncherSyncStatePath 是同步脚本写入的阶段状态文件（JSON）。
+	LauncherSyncStatePath string
 	// EquipSlotQuestSync 为真时，「开启特殊装备槽」在写 ex_equip_slot_stat 的位之外，
 	// **额外**把运行时 PVF 里授权该槽位的任务标成 completed（任务手册与位一致，
 	// 但会跳过那些任务本身的收集流程）。默认 false = 只写位，与 A21 C# 工具、
